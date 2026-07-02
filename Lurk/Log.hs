@@ -23,7 +23,7 @@ module Lurk.Log
     ) where
 
 import Control.Concurrent.MVar (MVar, newMVar, modifyMVar)
-import Control.Concurrent.STM (TVar, atomically, newTVarIO, readTVar, writeTVar)
+import Control.Concurrent.STM (TVar, atomically, newTVarIO, readTVarIO, writeTVar)
 import Data.Aeson qualified as Aeson
 import Data.Aeson.Key qualified as Key
 import Data.ByteString.Lazy qualified as LBS
@@ -66,17 +66,21 @@ parseLevel t = case T.toLower t of
 lockMap :: TVar (Map.Map FilePath (MVar ()))
 lockMap = unsafePerformIO $ newTVarIO Map.empty
 
+-- | Guard that serializes access to lockMap.
+{-# NOINLINE lockMapGuard #-}
+lockMapGuard :: MVar ()
+lockMapGuard = unsafePerformIO $ newMVar ()
+
 -- | Get or create a mutex for the given file path.
 getLock :: FilePath -> IO (MVar ())
-getLock path = do
-    mv <- newMVar ()
-    atomically $ do
-        m <- readTVar lockMap
-        case Map.lookup path m of
-            Just v  -> pure v
-            Nothing -> do
-                writeTVar lockMap (Map.insert path mv m)
-                pure mv
+getLock path = modifyMVar lockMapGuard $ \() -> do
+    m <- readTVarIO lockMap
+    case Map.lookup path m of
+        Just v  -> pure ((), v)
+        Nothing -> do
+            mv <- newMVar ()
+            atomically $ writeTVar lockMap (Map.insert path mv m)
+            pure ((), mv)
 
 -- | Run an action while holding the mutex for the given file path.
 withFileLock :: FilePath -> IO a -> IO a
