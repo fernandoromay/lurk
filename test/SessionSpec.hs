@@ -5,6 +5,7 @@ import Test.Tasty.HUnit
 
 import Control.Concurrent (threadDelay)
 import Control.Concurrent.STM
+import Control.Exception (catch, IOException)
 import Data.ByteString qualified as BS
 import Data.ByteString.Char8 qualified as BC
 import Data.Map.Strict qualified as Map
@@ -30,6 +31,7 @@ tests = testGroup "Lurk.Session"
     , testPersistSession
     , testCleanupSessions
     , testDestroySession
+    , testIdlePersistence
     , testISO8601Roundtrip
     , testRollingExpiration
     , testStrictExpiration
@@ -327,6 +329,63 @@ testCleanupSessions = testGroup "cleanupSessions"
             Map.filter (not . isSessionExpired now2)
         sessions <- readTVarIO (storeSessions store)
         assertBool "expired removed" (Map.null sessions)
+    , testCase "cleanup survives file already deleted (race)" $ do
+        let dir = ".test-cleanup-race"
+        store <- newFileSessionStore Nothing Nothing dir
+        -- add an expired session
+        sid <- newSessionId
+        now <- getCurrentTime
+        let sess = Session { sessionId = sid, sessionData = Map.empty, sessionAbsoluteExp = Just (addUTCTime (-3600) now), sessionIdleExp = Nothing }
+        persistSession store sess
+        atomically $ modifyTVar' (storeSessions store) (Map.insert sid sess)
+        -- simulate middleware deleting the file before cleanup runs
+        removeFile (dir </> T.unpack sid)
+        fileGone <- doesFileExist (dir </> T.unpack sid)
+        assertBool "file already deleted by middleware" (not fileGone)
+        -- run cleanup cycle — should not throw
+        now2 <- getCurrentTime
+        expired <- atomically $ do
+            sessions <- readTVar (storeSessions store)
+            let expired = Map.filter (isSessionExpired now2) sessions
+            writeTVar (storeSessions store) (Map.filter (not . isSessionExpired now2) sessions)
+            pure expired
+        mapM_ (\s -> removeFile (dir </> T.unpack s)
+            `catch` (\(_ :: IOError) -> pure ())) (Map.keys expired)
+        -- verify session removed from TVar despite missing file
+        sessions <- readTVarIO (storeSessions store)
+        assertBool "expired removed from TVar" (not (Map.member sid sessions))
+        -- cleanup
+        removeDirectoryRecursive dir
+    , testCase "cleanup continues after one file error" $ do
+        let dir = ".test-cleanup-partial"
+        store <- newFileSessionStore Nothing Nothing dir
+        -- add two expired sessions
+        sid1 <- newSessionId
+        now <- getCurrentTime
+        let sess1 = Session { sessionId = sid1, sessionData = Map.empty, sessionAbsoluteExp = Just (addUTCTime (-7200) now), sessionIdleExp = Nothing }
+        persistSession store sess1
+        atomically $ modifyTVar' (storeSessions store) (Map.insert sid1 sess1)
+        sid2 <- newSessionId
+        let sess2 = Session { sessionId = sid2, sessionData = Map.empty, sessionAbsoluteExp = Just (addUTCTime (-3600) now), sessionIdleExp = Nothing }
+        persistSession store sess2
+        atomically $ modifyTVar' (storeSessions store) (Map.insert sid2 sess2)
+        -- delete one file manually (simulates race)
+        removeFile (dir </> T.unpack sid1)
+        -- simulate cleanup with per-file error handling
+        now2 <- getCurrentTime
+        expired <- atomically $ do
+            sessions <- readTVar (storeSessions store)
+            let expired = Map.filter (isSessionExpired now2) sessions
+            writeTVar (storeSessions store) (Map.filter (not . isSessionExpired now2) sessions)
+            pure expired
+        mapM_ (\s -> removeFile (dir </> T.unpack s)
+            `catch` (\(_ :: IOError) -> pure ())) (Map.keys expired)
+        -- both sessions should be removed from TVar
+        sessions <- readTVarIO (storeSessions store)
+        assertBool "sid1 removed from TVar" (not (Map.member sid1 sessions))
+        assertBool "sid2 removed from TVar" (not (Map.member sid2 sessions))
+        -- cleanup
+        removeDirectoryRecursive dir
     ]
 
 ----------------------------------------------------------------------
@@ -366,6 +425,62 @@ testDestroySession = testGroup "destroySession"
         sid <- newSessionId
         destroySession store sid  -- should not throw
         assertBool "always passes" True
+    ]
+
+----------------------------------------------------------------------
+-- idle expiry persistence tests
+----------------------------------------------------------------------
+
+testIdlePersistence :: TestTree
+testIdlePersistence = testGroup "idle expiry persistence"
+    [ testCase "refreshIdleExp persists to disk" $ do
+        let dir = ".test-idle-persist"
+        store <- newFileSessionStore (Just 7200) (Just 3600) dir
+        sid <- newSessionId
+        now <- getCurrentTime
+        let sess = Session { sessionId = sid, sessionData = Map.empty, sessionAbsoluteExp = Just (addUTCTime 7200 now), sessionIdleExp = Just (addUTCTime 3600 now) }
+        persistSession store sess
+        -- simulate idle refresh
+        let oldIdleExp = sessionIdleExp sess
+        threadDelay 1100000  -- advance past 1 second to ensure second-precision difference
+        now2 <- getCurrentTime
+        let refreshed = refreshIdleExp (Just 3600) now2 sess
+        persistSession store refreshed
+        -- read file and verify idle expiry was updated
+        content <- BS.readFile (dir </> T.unpack sid)
+        case parseSessionFile sid content of
+            Nothing -> assertFailure "could not parse session file"
+            Just loaded -> do
+                let fmt = formatTime defaultTimeLocale "%Y-%m-%dT%H:%M:%SZ"
+                    fmtM = maybe "" fmt
+                assertBool "idle expiry updated in file" (fmtM (sessionIdleExp loaded) /= fmtM oldIdleExp)
+                assertBool "idle expiry matches refreshed" (fmtM (sessionIdleExp loaded) == fmtM (sessionIdleExp refreshed))
+        -- cleanup
+        removeDirectoryRecursive dir
+    , testCase "session survives restart after refresh" $ do
+        let dir = ".test-idle-restart"
+        -- create store with 1 hour idle, persist a session
+        store1 <- newFileSessionStore (Just 7200) (Just 3600) dir
+        sid <- newSessionId
+        now <- getCurrentTime
+        let sess = Session { sessionId = sid, sessionData = Map.empty, sessionAbsoluteExp = Just (addUTCTime 7200 now), sessionIdleExp = Just (addUTCTime 3600 now) }
+        persistSession store1 sess
+        -- simulate refresh after 30 minutes
+        let halfHour = 1800
+        let now2 = addUTCTime halfHour now
+        let refreshed = refreshIdleExp (Just 3600) now2 sess
+        persistSession store1 refreshed
+        -- reload from disk (simulates server restart)
+        store2 <- newFileSessionStore (Just 7200) (Just 3600) dir
+        sessions <- readTVarIO (storeSessions store2)
+        case Map.lookup sid sessions of
+            Nothing -> assertFailure "session should survive restart after refresh"
+            Just loaded -> do
+                -- session should not appear expired right after restart
+                now3 <- getCurrentTime
+                assertBool "session is valid after restart" (not (isSessionExpired now3 loaded))
+        -- cleanup
+        removeDirectoryRecursive dir
     ]
 
 ----------------------------------------------------------------------

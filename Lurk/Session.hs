@@ -23,10 +23,12 @@ module Lurk.Session
     , cacheFormBody
     , getCachedFormParams
     , cleanupFormBodyCache
+    , parseSessionFile
     ) where
 
 import Control.Concurrent (ThreadId, forkIO, threadDelay)
 import Control.Concurrent.STM
+import Control.Exception (SomeException, IOException, catch)
 import Control.Monad (foldM, forever, when)
 import Control.Monad.IO.Class (liftIO)
 import Data.Bits (shiftR, (.&.))
@@ -52,6 +54,7 @@ import Network.Wai (Request(..))
 import Network.Wai qualified as Wai
 import Data.Vault.Lazy qualified as Vault
 import System.IO.Unsafe (unsafePerformIO)
+import System.IO (hPutStrLn, stderr)
 
 type SessionId = Text
 
@@ -173,7 +176,7 @@ loadAllSessions dir = do
                 Just sess
                     | not (isSessionExpired now sess) -> pure (Map.insert (sessionId sess) sess acc)
                     | otherwise -> do
-                        removeFile path  -- clean up expired
+                        removeFile path `catch` (\(_ :: IOException) -> pure ())
                         pure acc
                 Nothing -> pure acc
 
@@ -241,6 +244,7 @@ getSession store = do
                         else do
                             let refreshed = refreshIdleExp (storeIdleTimeout store) now sess
                             liftIO $ atomically $ modifyTVar' (storeSessions store) (Map.insert sid refreshed)
+                            liftIO $ persistSession store refreshed
                             pure refreshed
                 Nothing -> newSession store
         Nothing -> newSession store
@@ -322,18 +326,24 @@ persistSession FileStore{..} Session{..}
 
 -- | Background thread: remove expired sessions every 5 minutes.
 --   Returns the 'ThreadId' so the caller can 'killThread' on shutdown.
+--   Errors are logged to stderr and the loop continues (never dies silently).
 cleanupSessions :: SessionStore -> IO ThreadId
 cleanupSessions store = forkIO $ forever $ do
     threadDelay (5 * 60 * 1000000)
-    now <- getCurrentTime
-    expired <- atomically $ do
-        sessions <- readTVar (storeSessions store)
-        let expired = Map.filter (isSessionExpired now) sessions
-        writeTVar (storeSessions store) (Map.filter (not . isSessionExpired now) sessions)
-        pure expired
-    -- Remove expired session files from disk
-    case store of
-        FileStore{..} -> mapM_ (\sid -> removeFile (storeDir </> T.unpack sid)) (Map.keys expired)
-        _ -> pure ()
-    -- Remove cached form bodies for expired sessions
-    mapM_ cleanupFormBodyCache (Map.keys expired)
+    cleanupCycle `catch` (\(e :: SomeException) ->
+        hPutStrLn stderr $ "Session cleanup error: " ++ show e)
+  where
+    cleanupCycle = do
+        now <- getCurrentTime
+        expired <- atomically $ do
+            sessions <- readTVar (storeSessions store)
+            let expired = Map.filter (isSessionExpired now) sessions
+            writeTVar (storeSessions store) (Map.filter (not . isSessionExpired now) sessions)
+            pure expired
+        case store of
+            FileStore{..} -> mapM_ (\sid ->
+                removeFile (storeDir </> T.unpack sid)
+                    `catch` (\(_ :: IOException) -> pure ()))
+                (Map.keys expired)
+            _ -> pure ()
+        mapM_ cleanupFormBodyCache (Map.keys expired)
