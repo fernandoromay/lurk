@@ -43,7 +43,6 @@ sessionMiddleware store app req respond = do
                             -- Rolling expiration: refresh idle expiry on every request
                             let refreshed = refreshIdleExp (storeIdleTimeout store) now sess
                             atomically $ modifyTVar' (storeSessions store) (Map.insert sid refreshed)
-                            persistSession store refreshed
                             continueWithSession sid app req respond
                 Nothing -> newSessionAndContinue store app req respond
         Nothing -> newSessionAndContinue store app req respond

@@ -244,7 +244,6 @@ getSession store = do
                         else do
                             let refreshed = refreshIdleExp (storeIdleTimeout store) now sess
                             liftIO $ atomically $ modifyTVar' (storeSessions store) (Map.insert sid refreshed)
-                            liftIO $ persistSession store refreshed
                             pure refreshed
                 Nothing -> newSession store
         Nothing -> newSession store
