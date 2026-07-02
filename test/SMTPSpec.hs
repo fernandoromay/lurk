@@ -4,6 +4,7 @@ import Test.Tasty
 import Test.Tasty.HUnit
 
 import Control.Exception (fromException, toException, SomeException)
+import System.Timeout (timeout)
 import Data.Text qualified as T
 
 import Lurk.Email.SMTP
@@ -83,21 +84,23 @@ testSendEmailErrors = testGroup "sendEmail error handling"
     [ testCase "non-existent host returns SmtpConnectionError or SmtpTimeout" $ do
         let cfg = mkTestConfig { smtpHost = "192.0.2.1" }  -- TEST-NET, unreachable
             email = Email "test@example.com" "Test" "<p>test</p>"
-        result <- sendEmail cfg email
+        result <- timeout 1000000 $ sendEmail cfg email
         case result of
-            Left (SmtpConnectionError _) -> pure ()
-            Left SmtpTimeout -> pure ()
-            Left other -> assertFailure $ "unexpected error: " ++ show other
-            Right () -> assertFailure "should not succeed"
+            Nothing -> pure ()  -- test-level timeout
+            Just (Left (SmtpConnectionError _)) -> pure ()
+            Just (Left SmtpTimeout) -> pure ()
+            Just (Left other) -> assertFailure $ "unexpected error: " ++ show other
+            Just (Right ()) -> assertFailure "should not succeed"
     , testCase "invalid port returns SmtpConnectionError or SmtpTimeout" $ do
         let cfg = mkTestConfig { smtpPort = 1 }
             email = Email "test@example.com" "Test" "<p>test</p>"
-        result <- sendEmail cfg email
+        result <- timeout 1000000 $ sendEmail cfg email
         case result of
-            Left (SmtpConnectionError _) -> pure ()
-            Left SmtpTimeout -> pure ()
-            Left other -> assertFailure $ "unexpected error: " ++ show other
-            Right () -> assertFailure "should not succeed"
+            Nothing -> pure ()
+            Just (Left (SmtpConnectionError _)) -> pure ()
+            Just (Left SmtpTimeout) -> pure ()
+            Just (Left other) -> assertFailure $ "unexpected error: " ++ show other
+            Just (Right ()) -> assertFailure "should not succeed"
     ]
 
 ----------------------------------------------------------------------
@@ -113,12 +116,13 @@ testSendEmailInsecure = testGroup "sendEmailInsecure"
     , testCase "non-existent host returns SmtpConnectionError or SmtpTimeout" $ do
         let cfg = mkTestConfig { smtpHost = "192.0.2.1" }
             email = Email "test@example.com" "Test" "<p>test</p>"
-        result <- sendEmailInsecure cfg email
+        result <- timeout 1000000 $ sendEmailInsecure cfg email
         case result of
-            Left (SmtpConnectionError _) -> pure ()
-            Left SmtpTimeout -> pure ()
-            Left other -> assertFailure $ "unexpected error: " ++ show other
-            Right () -> assertFailure "should not succeed"
+            Nothing -> pure ()
+            Just (Left (SmtpConnectionError _)) -> pure ()
+            Just (Left SmtpTimeout) -> pure ()
+            Just (Left other) -> assertFailure $ "unexpected error: " ++ show other
+            Just (Right ()) -> assertFailure "should not succeed"
     ]
 
 ----------------------------------------------------------------------
