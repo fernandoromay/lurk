@@ -11,6 +11,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 #### Cloudflare
 - `Lurk.Cloudflare.Turnstile` — server-side token verification (`turnstileVerify`) and form guard (`cfTurnstile`) for CAPTCHA-free bot protection
 
+#### Obfuscate
+- `Lurk.Obfuscate` — polymorphic bot-proof content rendering via `obfuscate :: Bool -> a -> a` (True = bot, False = human). Instances for `Text` and `Html`
+
 #### Database
 - Multi-backend database layer (SQLite, MySQL, and PostgreSQL) with `DatabaseProvider` typeclass abstraction
 - `DbConfig` configuration with zero-arg smart constructors (`sqliteConfig`, `mysqlConfig`, `postgresConfig`)

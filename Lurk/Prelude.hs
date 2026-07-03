@@ -1,6 +1,7 @@
 {-# LANGUAGE RankNTypes #-}
 module Lurk.Prelude
     ( module Prelude
+    , module Lurk.Obfuscate
     , module Lurk.SEO
     , Text
     , Map
@@ -106,6 +107,8 @@ module Lurk.Prelude
     -- Env
     , loadEnv
     , loadEnvFile
+    -- Obfuscate
+    , Obfuscate(..)
     ) where
 
 import Control.Monad.IO.Class (liftIO)
@@ -113,6 +116,7 @@ import Data.Map (Map)
 import Data.Text (Text)
 import Lurk.Assets (asset, mkAssetPath)
 import Lurk.Html (Html, ToHtml (..), renderHtml, forEach, forEachWithIndex)
+import Lurk.Obfuscate (Obfuscate(..))
 import Lurk.QQ (lurk)
 import Lurk.Routes (isSubpath, trailingSlash, redirect, RouteOption(..), routeSettings, get, post, delete, put, patch, getSubset, postSubset, deleteSubset, putSubset, patchSubset, getSingle, postSingle, deleteSingle, putSingle, patchSingle)
 import Lurk.Request (preferredLanguages, fetchCurrentPath, clientIp, ipChain)

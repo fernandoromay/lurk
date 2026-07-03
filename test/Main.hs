@@ -15,6 +15,7 @@ import qualified LanguageSpec
 import qualified ValidateSpec
 import qualified DBSpec
 import qualified CloudflareSpec
+import qualified ObfuscateSpec
 
 main :: IO ()
 main = defaultMain $ testGroup "lurk"
@@ -31,4 +32,5 @@ main = defaultMain $ testGroup "lurk"
     , ValidateSpec.tests
     , DBSpec.tests
     , CloudflareSpec.tests
+    , ObfuscateSpec.tests
     ]
