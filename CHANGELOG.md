@@ -6,6 +6,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Added
+
+#### Database
+- Multi-backend database layer (SQLite, MySQL, and PostgreSQL) with `DatabaseProvider` typeclass abstraction
+- `DbConfig` configuration with zero-arg smart constructors (`sqliteConfig`, `mysqlConfig`, `postgresConfig`)
+- Compile-time `m` QuasiQuoter for raw SQL queries
+- Schema migration system with DDL generation and idempotent table creation
+- Structured database logging with `DBLog` type
+- Friendly error types (`DbError`) with formatted messages
+
+#### CLI
+- `lurk run` / `lurk build` auto-detects backend and writes `cabal.project.local` with appropriate flags
+
+### Fixed
+- Session cleanup thread no longer dies silently
+- Removed persistSession from idle expiry refresh path
+- Race condition in log file lock
+
+---
+
+## [0.1.0.0] — 2026-06-29
+
 Initial release.
 
 ### Added
