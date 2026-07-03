@@ -12,7 +12,7 @@ Lurk compiles your entire application—including HTML templates and multi-langu
 - **Type-safe i18n:** Missing translations are compile errors. Routes are generated for all languages in one call. Implicit `?lang` parameter eliminates manual threading.
 - **Session + CSRF:** File-backed sessions with automatic CSRF validation on POST routes. Secure cookies in production, atomic file writes, session ID validation.
 - **`Lurk.Flash`:** One-time session-based messages for success/error feedback.
-- **`Lurk.Form`:** Composable anti-abuse pipeline: honeypot, timing, MX verification, field length. Guards run in `Action` for session access.
+- **`Lurk.Form`:** Composable anti-abuse pipeline: honeypot, timing, MX verification, field length, Cloudflare Turnstile. Guards run in `Action` for session access.
 - **`Lurk.Email.SMTP`:** Self-contained SMTP client (STARTTLS/SMTPS). Zero external email library dependencies.
 - **`Lurk.Routes.Security`:** HTTP security headers middleware (X-Content-Type-Options, X-Frame-Options, HSTS, etc.). Merge API for overrides.
 - **`Lurk.Error`:** Default 404/500 error views (self-contained HTML). Exception middleware catches unhandled errors automatically.
@@ -187,6 +187,7 @@ fd <- runGuards
     , minSubmitTime 3 (redirect "/404/")
     , mxRecord "email" (redirect "/404/")
     , maxLength "name" 200 (redirect "/404/")
+    , cfTurnstile "cf-turnstile-response" (redirect "/404/")
     ]
 
 let name  = getParamDef "name" "" fd
