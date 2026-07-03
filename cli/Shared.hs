@@ -2,6 +2,7 @@
 {-# LANGUAGE TemplateHaskell #-}
 module Shared
     ( updateCabalModules
+    , updateCabalDbDeps
     , scaffoldTemplates
     , availableScaffoldTypes
     , promptChoice
@@ -24,11 +25,11 @@ module Shared
     , injectImport
     ) where
 
-import System.Directory (doesFileExist, doesDirectoryExist, listDirectory)
+import System.Directory (doesFileExist, doesDirectoryExist, listDirectory, removeFile)
 import System.FilePath (isPathSeparator, normalise, takeFileName, dropExtension, (</>))
 import System.Process (readProcess, callProcess)
 import System.IO.Error (tryIOError, isDoesNotExistError)
-import Control.Monad (filterM, unless)
+import Control.Monad (filterM, unless, when)
 import Data.Char (isAsciiUpper, isAlpha, isAlphaNum, toLower, toUpper)
 import Data.List (isPrefixOf, isSuffixOf, sort, dropWhileEnd)
 import qualified Data.Set as Set
@@ -285,3 +286,49 @@ injectImport filePath importLine = do
         let (before, impsAndAfter) = span (not . isImportLine) lines'
         let (imps, after) = span isImportLine impsAndAfter
         TIO.writeFile filePath (T.unlines (before ++ imps ++ [importLine] ++ after))
+
+----------------------------------------------------------------------
+-- DB dependency injection
+----------------------------------------------------------------------
+
+-- | Detect DB backend from Main.hs and write cabal.project.local with flags.
+updateCabalDbDeps :: IO ()
+updateCabalDbDeps = do
+    mainExists <- doesFileExist "Main.hs"
+    if not mainExists then pure () else do
+        mainContent <- TIO.readFile "Main.hs"
+        let backend = detectDbBackend mainContent
+        case backend of
+            Nothing -> do
+                exists <- doesFileExist "cabal.project.local"
+                when exists $ removeFile "cabal.project.local"
+            Just b -> writeCabalProjectLocal b
+        putStrLn $ "Auto-configured DB backend: " ++ showBackend backend
+
+-- | Write cabal.project.local with the package lurk flag for the given backend.
+writeCabalProjectLocal :: DBBackend -> IO ()
+writeCabalProjectLocal backend = do
+    let flags = case backend of
+            SQLiteB   -> "package lurk\n  flags: +sqlite\n"
+            PostgresB -> "package lurk\n  flags: +postgres\n"
+            MySQLB    -> "package lurk\n  flags: +mysql\n"
+    TIO.writeFile "cabal.project.local" flags
+
+-- | Detect which DB backend is configured in Main.hs by grepping for constructor names.
+detectDbBackend :: T.Text -> Maybe DBBackend
+detectDbBackend content
+    | "mysqlConfig" `T.isInfixOf` content    = Just MySQLB
+    | "MysqlDb" `T.isInfixOf` content        = Just MySQLB
+    | "postgresConfig" `T.isInfixOf` content = Just PostgresB
+    | "PostgresDb" `T.isInfixOf` content     = Just PostgresB
+    | "sqliteConfig" `T.isInfixOf` content   = Just SQLiteB
+    | "SqliteDb" `T.isInfixOf` content       = Just SQLiteB
+    | otherwise = Nothing
+
+data DBBackend = SQLiteB | PostgresB | MySQLB
+
+showBackend :: Maybe DBBackend -> String
+showBackend Nothing        = "none"
+showBackend (Just SQLiteB)   = "SQLite"
+showBackend (Just PostgresB) = "PostgreSQL"
+showBackend (Just MySQLB)    = "MySQL"

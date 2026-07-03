@@ -29,6 +29,21 @@ extra-source-files: templates/website/Main.hs
                     templates/add/page/Locale.hs
                     templates/add/page/View.hs
 
+flag sqlite
+    description: Enable SQLite backend
+    default: False
+    manual: True
+
+flag mysql
+    description: Enable MySQL backend
+    default: False
+    manual: True
+
+flag postgres
+    description: Enable PostgreSQL backend
+    default: False
+    manual: True
+
 library
     default-language: GHC2021
     default-extensions: OverloadedStrings
@@ -49,6 +64,16 @@ library
                       Lurk.Cloudflare
                       Lurk.Cookie
                       Lurk.CSRF
+                      Lurk.DB
+                      Lurk.DB.Config
+                      Lurk.DB.Core
+                      Lurk.DB.Error
+                      Lurk.DB.Log
+                      Lurk.DB.Migration
+                      Lurk.DB.Pool
+                      Lurk.DB.QQ
+                      Lurk.DB.TH
+                      Lurk.DB.Transaction
                       Lurk.Email.SMTP
                       Lurk.Env
                       Lurk.Error
@@ -91,7 +116,26 @@ library
                       case-insensitive,
                       aeson,
                       process,
-                      connection
+                      connection,
+                      resource-pool >= 0.4
+
+    if flag(sqlite)
+        cpp-options:   -DSQLITE_ENABLED
+        exposed-modules: Lurk.DB.SQLite
+        build-depends:   sqlite-simple >= 0.4,
+                         direct-sqlite >= 2.3
+
+    if flag(postgres)
+        cpp-options:   -DPOSTGRES_ENABLED
+        exposed-modules: Lurk.DB.Postgres
+        build-depends:   postgresql-simple >= 0.7,
+                         postgresql-libpq >= 0.9
+
+    if flag(mysql)
+        cpp-options:   -DMYSQL_ENABLED
+        exposed-modules: Lurk.DB.MySQL
+        build-depends:   mysql-simple >= 0.4,
+                         mysql >= 0.1.7
 
     if !os(windows)
         build-depends: unix
@@ -150,6 +194,7 @@ test-suite lurk-tests
                       ErrorSpec
                       LanguageSpec
                       ValidateSpec
+                      DBSpec
     hs-source-dirs:   test
     ghc-options:      -threaded -rtsopts -with-rtsopts=-N
     build-depends:    base >=4.17.2.1,
@@ -169,3 +214,12 @@ test-suite lurk-tests
                       wai,
                       wai-extra,
                       http-types
+
+    if flag(sqlite)
+        cpp-options: -DSQLITE_ENABLED
+
+    if flag(postgres)
+        cpp-options: -DPOSTGRES_ENABLED
+
+    if flag(mysql)
+        cpp-options: -DMYSQL_ENABLED
