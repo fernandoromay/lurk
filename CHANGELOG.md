@@ -8,6 +8,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Added
 
+#### Routing
+- Path parameters with dynamic matching
+
 #### Cloudflare
 - `Lurk.Cloudflare.Turnstile` — server-side token verification (`turnstileVerify`) and form guard (`cfTurnstile`) for CAPTCHA-free bot protection
 

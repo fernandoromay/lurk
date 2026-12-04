@@ -200,10 +200,12 @@ test-suite lurk-tests
                       DBSpec
                       CloudflareSpec
                       ObfuscateSpec
+                      RoutesSpec
     hs-source-dirs:   test
     ghc-options:      -threaded -rtsopts -with-rtsopts=-N
     build-depends:    base >=4.17.2.1,
                       lurk,
+                      scotty,
                       tasty,
                       tasty-hunit,
                       text,

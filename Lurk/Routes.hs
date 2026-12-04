@@ -3,6 +3,9 @@ module Lurk.Routes
     , trailingSlash
     , RouteOption(..)
     , routeSettings
+    , routePattern
+    , hasCapture
+    , matchCapture
     -- All languages
     , get
     , post
@@ -95,21 +98,72 @@ routeSettings = mapM_ apply
     apply SecurityHeaders        = middleware securityHeaders
     apply (SecurityHeadersWith h) = middleware (securityHeadersWith h)
 
+-- | Build a route pattern: exact 'literal' when the path has no @:param@,
+--   otherwise a function matcher that supports multi-segment captures.
+routePattern :: T.Text -> Scotty.RoutePattern
+routePattern pat
+    | hasCapture pat = Scotty.function (matchCapture pat)
+    | otherwise      = literal $ T.unpack pat
+
+-- | True when any path segment starts with @:@ (e.g. @:slug@).
+hasCapture :: T.Text -> Bool
+hasCapture = any isCaptureSeg . patternSegs
+  where
+    isCaptureSeg s = case T.uncons s of
+        Just (':', name) -> not $ T.null name
+        _                -> False
+
+-- | Split an absolute path pattern into segments, dropping the leading empty
+--   piece produced by @T.split (=='/')@ on a path starting with @/@.
+patternSegs :: T.Text -> [T.Text]
+patternSegs pat = dropWhile T.null (T.split (== '/') pat)
+
+-- | Drop a single trailing empty segment (artifact of a trailing slash).
+dropTrailingEmpty :: [T.Text] -> [T.Text]
+dropTrailingEmpty segs
+    | not (null segs) && T.null (last segs) = init segs
+    | otherwise = segs
+
+-- | Match a capture pattern against a request's 'Wai.pathInfo'.
+--   The final @:name@ segment consumes all remaining segments (joined with @/@);
+--   earlier @:name@ segments consume exactly one. Trailing slashes on either
+--   side are ignored so matching works with or without 'TrailingSlashes'.
+matchCapture :: T.Text -> Wai.Request -> Maybe [Scotty.Param]
+matchCapture pat req = go [] (dropTrailingEmpty $ patternSegs pat) (dropTrailingEmpty $ Wai.pathInfo req)
+  where
+    go acc [] [] = Just (reverse acc)
+    go acc [] _  = Nothing
+    go acc (p:ps) rs =
+        case T.uncons p of
+            Just (':', name) ->
+                if null ps
+                    then
+                        if null rs
+                            then Nothing
+                            else Just (reverse ((name, T.intercalate "/" rs) : acc))
+                    else case rs of
+                        (r:rs') -> go ((name, r) : acc) ps rs'
+                        []      -> Nothing
+            _ ->
+                case rs of
+                    (r:rs') | p == r -> go acc ps rs'
+                    _                -> Nothing
+
 -- Single route (no language)
 getSingle :: Text -> Action () -> LurkApp
-getSingle path = Scotty.get (literal $ T.unpack path)
+getSingle path = Scotty.get (routePattern path)
 
 postSingle :: Text -> Action () -> LurkApp
-postSingle path = Scotty.post (literal $ T.unpack path)
+postSingle path = Scotty.post (routePattern path)
 
 deleteSingle :: Text -> Action () -> LurkApp
-deleteSingle path = Scotty.delete (literal $ T.unpack path)
+deleteSingle path = Scotty.delete (routePattern path)
 
 putSingle :: Text -> Action () -> LurkApp
-putSingle path = Scotty.put (literal $ T.unpack path)
+putSingle path = Scotty.put (routePattern path)
 
 patchSingle :: Text -> Action () -> LurkApp
-patchSingle path = Scotty.patch (literal $ T.unpack path)
+patchSingle path = Scotty.patch (routePattern path)
 
 -- Subset of languages
 getSubset :: [lang] -> (lang -> Text) -> (lang -> Action ()) -> LurkApp

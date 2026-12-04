@@ -4,6 +4,8 @@ module Lurk.Core
     , request
     , html
     , queryParam
+    , pathParam
+    , pathParamMaybe
     , setHeader
     , redirect
     , getCookie
@@ -13,7 +15,7 @@ module Lurk.Core
     , status
     ) where
 
-import Web.Scotty (ActionM, request, html, queryParam, setHeader, redirect, getCookie, setSimpleCookie, deleteCookie, notFound, status)
+import Web.Scotty (ActionM, request, html, queryParam, pathParam, pathParamMaybe, setHeader, redirect, getCookie, setSimpleCookie, deleteCookie, notFound, status)
 import Network.Wai (Request)
 
 -- | The core Action monad for Lurk handlers, wrapping Scotty's ActionM.

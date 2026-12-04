@@ -8,6 +8,8 @@ module Lurk.Prelude
     , liftIO
     , Action
     , queryParam
+    , pathParam
+    , pathParamMaybe
     , html
     , redirect
     , lurk
@@ -129,7 +131,7 @@ import Lurk.Validate (Validation(..), ValidationError(..), Rule, field, fieldMay
 import Lurk.SEO
 import Lurk.App (LurkApp, getDbPool)
 import Lurk.Language (withLang)
-import Lurk.Core (Action, html, queryParam)
+import Lurk.Core (Action, html, queryParam, pathParam, pathParamMaybe)
 import Lurk.Core qualified
 import Network.HTTP.Types qualified as Http
 import Prelude
