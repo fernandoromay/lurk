@@ -9,13 +9,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 ### Added
 
 #### Routing
-- Path parameters with dynamic matching
+- Path parameters `:param` with helpers `pathParamMaybe` /  `pathParam`
+
+#### Content
+- `Lurk.Content`: in-memory markdown store with frontmatter, generic `ContentItem` decode, and `getContent` / `getContentSub` / `getContentAll` getters
 
 #### Cloudflare
 - `Lurk.Cloudflare.Turnstile` — server-side token verification (`turnstileVerify`) and form guard (`cfTurnstile`) for CAPTCHA-free bot protection
 
 #### Obfuscate
-- `Lurk.Obfuscate` — polymorphic bot-proof content rendering via `obfuscate :: Bool -> a -> a` (True = bot, False = human). Instances for `Text` and `Html`
+- `Lurk.Obfuscate`: polymorphic bot-proof content rendering via `obfuscate :: Bool -> a -> a` (True = bot, False = human). Instances for `Text` and `Html`
 
 #### Database
 - Multi-backend database layer (SQLite, MySQL, and PostgreSQL) with `DatabaseProvider` typeclass abstraction
@@ -27,6 +30,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 #### CLI
 - `lurk run` / `lurk build` auto-detects backend and writes `cabal.project.local` with appropriate flags
+- `lurk sitemap --content`: generates an XML sitemap for content markdown files
 
 ### Fixed
 - Session cleanup thread no longer dies silently

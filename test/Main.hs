@@ -17,6 +17,7 @@ import qualified DBSpec
 import qualified CloudflareSpec
 import qualified ObfuscateSpec
 import qualified RoutesSpec
+import qualified ContentSpec
 
 main :: IO ()
 main = defaultMain $ testGroup "lurk"
@@ -35,4 +36,5 @@ main = defaultMain $ testGroup "lurk"
     , CloudflareSpec.tests
     , ObfuscateSpec.tests
     , RoutesSpec.tests
+    , ContentSpec.tests
     ]

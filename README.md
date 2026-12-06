@@ -1,27 +1,27 @@
-# Lurk (Lean Unified Rendering Kernel)
+# Lurk
 
-Lurk is the **L**ean **U**nified **R**endering **K**ernel.
+The **L**ean **U**nified **R**endering **K**ernel is a lightweight, high-performance Haskell web framework. It provides a complete toolkit (HTML templates with compile-time checking, sessions, CSRF protection, form handling, i18n routing, email, and deployment) so you can build type-safe web applications without gluing together a dozen libraries.
 
-Lurk is a lightweight, high-performance Haskell web framework built for **any** Haskell developer. It provides a complete toolkit—HTML templates with compile-time checking, sessions, CSRF protection, form handling, i18n routing, email, and deployment—so you can build type-safe web applications without gluing together a dozen libraries.
-
-Lurk compiles your entire application—including HTML templates and multi-language routing—into a single native binary. With instant cold starts, a minimal ~10MB memory footprint, and compile-time variable checking, Lurk catches template typos and missing translations before the code ever runs.
+Lurk compiles your entire application into a single native binary. With instant cold starts, a minimal ~10MB memory footprint, and compile-time variable checking, Lurk catches template typos and missing translations before the code ever runs.
 
 ## Features
 
-- **`[lurk|...|]` Quasiquoter:** HTML templates with compile-time variable checking. Typos are build errors, not runtime blanks.
-- **Type-safe i18n:** Missing translations are compile errors. Routes are generated for all languages in one call. Implicit `?lang` parameter eliminates manual threading.
-- **Session + CSRF:** File-backed sessions with automatic CSRF validation on POST routes. Secure cookies in production, atomic file writes, session ID validation.
+- **`[lurk|...|]` Quasiquoter:** HTML templates with compile-time variable checking.
+- **Type-safe i18n:** Routes are generated for all languages in one call. Implicit `?lang` parameter eliminates manual threading.
 - **`Lurk.Flash`:** One-time session-based messages for success/error feedback.
-- **`Lurk.Form`:** Composable anti-abuse pipeline: honeypot, timing, MX verification, field length, Cloudflare Turnstile. Guards run in `Action` for session access.
-- **`Lurk.Obfuscate`:** Polymorphic bot-proof content rendering. Hide emails, forms, or any content from scrapers with `obfuscate isBot content`.
-- **`Lurk.Email.SMTP`:** Self-contained SMTP client (STARTTLS/SMTPS). Zero external email library dependencies.
+- **`Lurk.Form`:** Anti-abuse pipeline with honeypot, timing, Cloudflare Turnstile, and more.
+- **`Lurk.Obfuscate`:** Polymorphic bot-proof content rendering. Hide emails, forms, or any content from scrapers.
+- **`Lurk.Content`:** Markdown content store with in-memory lookups and generic decoding into your own records.
+- **Multi-backend** (SQLite, PostgreSQL, MySQL) with pooling, auto-migrations, and compile-time `lurkSQL` queries.
+- **Session + CSRF:** File-backed sessions with automatic validation on POST routes. Secure cookies in production, atomic file writes, and session ID validation.
+- **`Lurk.Email.SMTP`:** Self-contained SMTP client. Zero external email library dependencies.
 - **`Lurk.Routes.Security`:** HTTP security headers middleware (X-Content-Type-Options, X-Frame-Options, HSTS, etc.). Merge API for overrides.
-- **`Lurk.Error`:** Default 404/500 error views (self-contained HTML). Exception middleware catches unhandled errors automatically.
+- **`Lurk.Error`:** Default 404/500 error views. Exception middleware catches unhandled errors automatically.
 - **`Lurk.Log`:** Structured JSON logging with `Logger` record, per-level helpers, file output, and configurable minimum log level.
-- **Environment:** Direct OS environment access via `getEnv`/`requireEnv`/`hasEnv`. Reads `.env` at startup with `loadEnv`.
+- **Environment:** Direct OS environment access via `getEnv`/`requireEnv`/`hasEnv`.
 - **Deployment:** `lurk deploy` builds a binary and deploys it via SSH, Docker, or custom shell scripts.
 - **Static assets:** `mkAssetPath` for fingerprinted asset URLs.
-- **SEO:** Structured data types for title, meta, canonical, OpenGraph, structured data.
+- **SEO:** Structured data types for title, meta, canonical, OpenGraph, and structured data.
 
 ## Quick Start
 
@@ -97,6 +97,14 @@ post contactPath contactPostAction
 ```
 
 `getSubset`/`postSubset` register a subset of languages. `getSingle`/`postSingle` register a single route without language.
+
+Path Parameters can be declared with `:param` as in:
+
+```haskell
+getSingle (blogPath <> ":slug") blogAction
+```
+
+`pathParam` and `pathParamMaybe` return the value of the parameter.
 
 ### `[lurk|...|]` Quasiquoter
 
@@ -193,6 +201,40 @@ fd <- runGuards
 
 let name  = getParamDef "name" "" fd
     email = getParamDef "email" "" fd
+```
+### `Lurk.Content`
+
+Markdown content with frontmatter. You define the record, Lurk decodes it:
+
+```haskell
+-- Content.hs
+data Article = Article
+    { id :: Text, title :: Text, body :: Html, date :: UTCTime }
+    deriving (Generic, ContentItem)
+
+-- Controller
+articleAction = do
+    slug <- pathParam "slug"
+    article <- getContent slug                 -- 404 on miss
+    render $ articleView article
+
+articlesAction = do
+    arts <- getContentSub (contentBank ?lang)  -- date desc
+    render $ articleFeedView arts
+
+```
+
+### Database
+
+```haskell
+-- Main.hs
+let cfg = (appConfig "example.com")
+        { port = 3000
+        , database = Just $ sqliteConfig "app.db" True  -- True = auto-migrate
+        }
+
+-- Anywhere in a handler
+rows <- query conn [lurkSQL|SELECT * FROM users WHERE id = {{userId}}|]
 ```
 
 ---

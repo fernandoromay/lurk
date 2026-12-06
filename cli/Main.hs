@@ -2,9 +2,11 @@
 module Main where
 
 import System.Environment (getArgs)
+import System.Exit (exitFailure)
 import Data.Maybe (fromMaybe)
 
 import qualified Commands.Run as Run
+import qualified Commands.Sitemap as SitemapCmd
 import qualified Commands.Deploy as DeployCmd
 import qualified Commands.Kill as Kill
 import qualified Commands.New as New
@@ -16,6 +18,7 @@ import Shared (availableScaffoldTypes)
 data Command
     = Run
     | Build
+    | Sitemap (Maybe String) -- ^ optional output base name (--name)
     | Deploy
     | DeployInit Bool       -- ^ True = also generate GitHub Actions
     | Kill (Maybe String)
@@ -37,6 +40,10 @@ parseCommand ["run", "-h"] = Right (Help (Just "run"))
 parseCommand ["build"] = Right Build
 parseCommand ["build", "--help"] = Right (Help (Just "build"))
 parseCommand ["build", "-h"] = Right (Help (Just "build"))
+
+parseCommand ("sitemap":rest)
+    | "--help" `elem` rest || "-h" `elem` rest = Right (Help (Just "sitemap"))
+    | otherwise = parseSitemapFlags rest
 
 parseCommand ["deploy"] = Right Deploy
 parseCommand ["deploy", "--help"] = Right (Help (Just "deploy"))
@@ -73,6 +80,18 @@ parseCommand ["add", "-h"] = Right (Help (Just "add"))
 
 parseCommand args = Left $ "Unknown command: " ++ unwords args
 
+-- | @sitemap@ flags: @--content@ (required), @--name <name>@ (optional).
+parseSitemapFlags :: [String] -> Either String Command
+parseSitemapFlags = go False Nothing
+  where
+    go content name []
+        | content = Right (Sitemap name)
+        | otherwise = Left "sitemap requires --content (see: lurk sitemap --help)"
+    go _ name ("--content":xs) = go True name xs
+    go content _ ("--name":v:xs) = go content (Just v) xs
+    go _ _ ["--name"] = Left "sitemap --name requires a value"
+    go _ _ (x:_) = Left $ "Unknown option for sitemap: " ++ x
+
 main :: IO ()
 main = do
     args <- getArgs
@@ -86,6 +105,11 @@ main = do
 dispatch :: Command -> IO ()
 dispatch Run = Run.runProject
 dispatch Build = Run.buildProject
+dispatch (Sitemap mName) = do
+    result <- SitemapCmd.generateContentSitemap mName
+    case result of
+        Left _ -> exitFailure
+        Right () -> pure ()
 dispatch Deploy = DeployCmd.deployCommand
 dispatch (DeployInit gh) = DeployCmd.initCommand gh
 dispatch (Kill mp) = case mp of
@@ -101,6 +125,7 @@ subcommandHelp Nothing = generalUsage
 subcommandHelp (Just cmd) = case cmd of
     "run"         -> runHelp
     "build"       -> buildHelp
+    "sitemap"     -> sitemapHelp
     "deploy"      -> deployHelp
     "deploy init" -> deployInitHelp
     "kill"        -> killHelp
@@ -116,15 +141,16 @@ generalUsage = unlines
     [ "Usage: lurk <command> [--help]"
     , ""
     , "Commands:"
-    , "  run              Start dev server"
-    , "  build            Build project"
-    , "  deploy           Deploy via SSH or Docker"
-    , "  deploy init      Generate lurk.yaml"
-    , "  kill [port]      Kill process on port"
-    , "  new <type>       Scaffold a new project"
-    , "  add page [name]  Add a new page"
-    , "  add form         Add a form to a page"
-    , "  add email [name] Add an email template"
+    , "  run                 Start dev server"
+    , "  build               Build project"
+    , "  sitemap             Generate content sitemap XML"
+    , "  deploy              Deploy via SSH or Docker"
+    , "  deploy init         Generate lurk.yaml"
+    , "  kill [port]         Kill process on port"
+    , "  new <type>          Scaffold a new project"
+    , "  add page [name]     Add a new page"
+    , "  add form            Add a form to a page"
+    , "  add email [name]    Add an email template"
     , ""
     , "Run 'lurk <command> --help' for more details on a command."
     ]
@@ -147,6 +173,25 @@ buildHelp = unlines
     , ""
     , "Loads .env, auto-updates cabal other-modules, then runs"
     , "'cabal build'."
+    ]
+
+sitemapHelp :: String
+sitemapHelp = unlines
+    [ "Usage: lurk sitemap --content [--name <name>]"
+    , ""
+    , "Generate a sitemap XML file from content/ markdown."
+    , "Writes to public/<name>.xml (regenerated from scratch)."
+    , ""
+    , "Options:"
+    , "  --content         Generate the content sitemap (required)"
+    , "  --name <name>     Output base name (default: sitemap-content)"
+    , "  --help, -h        Show this help"
+    , ""
+    , "Requires content detection in Main.hs (initContent / Lurk.Content)."
+    , "URLs are built from Paths.hs path functions + document ids,"
+    , "never from contentBank filesystem paths."
+    , ""
+    , "Separate files keep each sitemap under the 50k URL limit."
     ]
 
 deployHelp :: String
