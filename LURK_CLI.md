@@ -22,11 +22,11 @@ All commands support `--help` / `-h`.
 
 ### `lurk run`
 
-Starts the dev server. Loads `.env`, scans source directories for new modules, updates the `.cabal` file, and runs `cabal run -v0`.
+Starts the dev server. Loads `.env`, scans source directories for new modules, updates the `.cabal` file, and runs `cabal run -v0`. Also auto-detects the database backend from `Main.hs` and writes `cabal.project.local` with the matching flag (`+sqlite`, `+postgres`, `+mysql`).
 
 ### `lurk build`
 
-Same as `run` but only compiles — no server start. Use to verify your project builds.
+Same as `run` but only compiles — no server start. Use to verify your project builds. Also auto-detects the database backend and writes `cabal.project.local`, same as `run`.
 
 ### `lurk deploy`
 
@@ -66,6 +66,10 @@ Interactive form scaffolding. Walks you through prompts (module location, target
 ### `lurk add email [name]`
 
 Email template scaffolding. Generates paired HTML + plain text email views with optional locale support and controller injection.
+
+### `lurk sitemap --content [--name <name>]`
+
+Generates an XML sitemap in `public/` from `content/` markdown files. Requires content detection in `Main.hs`; regenerates the file from scratch on every run. `--name` overrides the output base name.
 
 ---
 

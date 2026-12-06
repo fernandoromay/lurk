@@ -1,6 +1,6 @@
 cabal-version:      3.0
 name:               lurk
-version:            0.1.0.0
+version:            0.2.0.0
 synopsis:           Lean Unified Rendering Kernel: A lightweight, compile-time safe web framework
 license:            MIT
 author:             Lurk Team
