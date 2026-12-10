@@ -125,7 +125,8 @@ library
                       resource-pool >= 0.4,
                       http-client,
                       http-client-tls,
-                      commonmark >= 0.2 && < 0.4
+                      commonmark >= 0.2 && < 0.4,
+                      commonmark-extensions >= 0.2.4.1 && < 0.3
 
     if flag(sqlite)
         cpp-options:   -DSQLITE_ENABLED

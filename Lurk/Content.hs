@@ -58,6 +58,7 @@ module Lurk.Content
 import Control.Applicative ((<|>))
 import Control.Monad.IO.Class (liftIO)
 import Data.Char (toLower)
+import Data.Functor.Identity (runIdentity)
 import Data.IORef (IORef, newIORef, readIORef, writeIORef)
 import Data.List (find, isPrefixOf, isSuffixOf, sortOn)
 import Data.Map (Map)
@@ -91,9 +92,10 @@ import System.IO (hPutStrLn, stderr)
 import System.IO.Unsafe (unsafePerformIO)
 import Web.Scotty (finish, html, status)
 
-import Commonmark (commonmark)
+import Commonmark (commonmarkWith, defaultSyntaxSpec)
 import Commonmark qualified as CM
 import Commonmark.Html qualified as CMH
+import Commonmark.Extensions (pipeTableSpec)
 
 import Lurk.Core (Action)
 import Lurk.Error (error404View)
@@ -337,7 +339,9 @@ parseMarkdownDoc relPath raw mtime =
 
 renderMarkdown :: FilePath -> Text -> Html
 renderMarkdown src txt =
-    case commonmark src txt :: Either CM.ParseError (CM.Html ()) of
+    case runIdentity
+            (commonmarkWith (defaultSyntaxSpec <> pipeTableSpec) src txt)
+            :: Either CM.ParseError (CM.Html ()) of
         Right h -> Html (TL.toStrict (CMH.renderHtml h))
         Left _  -> escapeHtml txt
 
