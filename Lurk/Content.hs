@@ -29,6 +29,7 @@ module Lurk.Content
     , docFrontmatter
     , docBody
     , docPath
+    , dateToText
       -- * Item conversion
     , ContentItem(..)
     , GFromMarkdown
@@ -51,6 +52,7 @@ module Lurk.Content
       -- * Parsing
     , parseFrontmatter
     , parseMarkdownDoc
+    , parseDateYMD
     ) where
 
 import Control.Applicative ((<|>))
@@ -65,7 +67,7 @@ import Data.Ord (Down(..))
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Lazy qualified as TL
-import Data.Time (UTCTime, defaultTimeLocale, parseTimeM)
+import Data.Time (UTCTime, defaultTimeLocale, formatTime, parseTimeM)
 {-# LANGUAGE ExplicitNamespaces #-}
 import GHC.Generics
     ( Generic(..)
@@ -85,6 +87,7 @@ import GHC.Generics
 import Network.HTTP.Types (status404)
 import System.Directory (doesDirectoryExist, getModificationTime, listDirectory)
 import System.FilePath (dropExtension, makeRelative, normalise, (</>))
+import System.IO (hPutStrLn, stderr)
 import System.IO.Unsafe (unsafePerformIO)
 import Web.Scotty (finish, html, status)
 
@@ -261,12 +264,18 @@ docTitle md =
 fileNameOf :: FilePath -> FilePath
 fileNameOf p = reverse $ takeWhile (/= '/') $ reverse p
 
--- | Frontmatter @date@ (@YYYY-MM-DD@ or @YYYY-MM-DD HH:MM@) → file mtime.
+-- | Frontmatter @date@ → file mtime when absent or unparseable
+-- (a warning is printed at load time for unparseable values).
 docDate :: MarkdownDoc -> UTCTime
 docDate md =
     fromMaybe (mdMtime md) $
         Map.lookup "date" (mdFrontmatter md)
             >>= parseDateYMD
+
+-- | Machine-readable UTC timestamp: @YYYY-MM-DDTHH:MM:SS@ (UTC by construction,
+-- no zone suffix). For @datetime@ attributes, schema.org, sitemap @lastmod@, etc.
+dateToText :: UTCTime -> Text
+dateToText = T.pack . formatTime defaultTimeLocale "%Y-%m-%dT%H:%M:%S"
 
  ----------------------------------------------------------------------
 -- Pure queries
@@ -371,7 +380,14 @@ loadDoc :: FilePath -> FilePath -> IO MarkdownDoc
 loadDoc root path = do
     raw <- readFileText path
     mtime <- getModificationTime path
-    pure (parseMarkdownDoc (makeRelative root path) raw mtime)
+    let md = parseMarkdownDoc (makeRelative root path) raw mtime
+    case Map.lookup "date" (mdFrontmatter md) of
+        Just v | Nothing <- parseDateYMD v ->
+            hPutStrLn stderr $
+                "Lurk.Content: unparseable date " ++ show (T.unpack v)
+                    ++ " in " ++ mdPath md ++ " — falling back to file mtime"
+        _ -> pure ()
+    pure md
 
 listMarkdownFiles :: FilePath -> IO [FilePath]
 listMarkdownFiles root = go ""
@@ -399,10 +415,21 @@ readFileText path = do
     raw <- readFile path
     length raw `seq` pure (T.pack raw)
 
--- | Accepts @YYYY-MM-DD@ or @YYYY-MM-DD HH:MM@ (date-only → midnight UTC).
+-- | Parse a frontmatter date. Accepted formats (input is stripped first):
+--
+-- * @YYYY-MM-DD@ → midnight UTC
+-- * @YYYY-MM-DD HH:MM@
+-- * @YYYY-MM-DD HH:MM:SS@
+-- * @YYYY-MM-DDTHH:MM:SS@
+-- * @YYYY-MM-DDTHH:MM:SS±HH:MM@ → converted to UTC
+-- * @YYYY-MM-DD HH:MM UTC±HH:MM@ → converted to UTC
 parseDateYMD :: Text -> Maybe UTCTime
 parseDateYMD t =
-    parseTimeM True defaultTimeLocale "%Y-%m-%d %H:%M" s
+    parseTimeM True defaultTimeLocale "%Y-%m-%dT%H:%M:%S%z" s
+        <|> parseTimeM True defaultTimeLocale "%Y-%m-%dT%H:%M:%S" s
+        <|> parseTimeM True defaultTimeLocale "%Y-%m-%d %H:%M UTC%z" s
+        <|> parseTimeM True defaultTimeLocale "%Y-%m-%d %H:%M:%S" s
+        <|> parseTimeM True defaultTimeLocale "%Y-%m-%d %H:%M" s
         <|> parseTimeM True defaultTimeLocale "%Y-%m-%d" s
   where
     s = T.unpack $ T.strip t

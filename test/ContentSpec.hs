@@ -38,6 +38,7 @@ tests = testGroup "Lurk.Content"
     , testFromMarkdown
     , testQueries
     , testParsing
+    , testDateToText
     ]
 
  ----------------------------------------------------------------------
@@ -105,6 +106,42 @@ testFromMarkdown = testGroup "fromMarkdown"
         case fromMarkdown md :: Maybe Note of
             Nothing -> assertFailure "expected Just Note"
             Just n -> n.date @?= UTCTime (fromGregorian 2026 1 15) (14 * 3600 + 30 * 60)
+    , testCase "date accepts YYYY-MM-DD HH:MM:SS" $ do
+        let md = mkDoc "blog/en/a.md"
+                [ ("id", "a"), ("title", "T"), ("date", "2026-01-15 14:30:05") ]
+                "x"
+        case fromMarkdown md :: Maybe Note of
+            Nothing -> assertFailure "expected Just Note"
+            Just n -> n.date @?= UTCTime (fromGregorian 2026 1 15) (14 * 3600 + 30 * 60 + 5)
+    , testCase "date accepts YYYY-MM-DDTHH:MM:SS" $ do
+        let md = mkDoc "blog/en/a.md"
+                [ ("id", "a"), ("title", "T"), ("date", "2026-01-15T14:30:05") ]
+                "x"
+        case fromMarkdown md :: Maybe Note of
+            Nothing -> assertFailure "expected Just Note"
+            Just n -> n.date @?= UTCTime (fromGregorian 2026 1 15) (14 * 3600 + 30 * 60 + 5)
+    , testCase "date accepts offset and converts to UTC" $ do
+        let md = mkDoc "blog/en/a.md"
+                [ ("id", "a"), ("title", "T"), ("date", "2026-12-09T07:44:00-06:00") ]
+                "x"
+        case fromMarkdown md :: Maybe Note of
+            Nothing -> assertFailure "expected Just Note"
+            Just n -> n.date @?= UTCTime (fromGregorian 2026 12 9) (13 * 3600 + 44 * 60)
+    , testCase "date accepts YYYY-MM-DD HH:MM UTC±HH:MM" $ do
+        let md = mkDoc "blog/en/a.md"
+                [ ("id", "a"), ("title", "T"), ("date", "2026-12-09 07:44 UTC-06:00") ]
+                "x"
+        case fromMarkdown md :: Maybe Note of
+            Nothing -> assertFailure "expected Just Note"
+            Just n -> n.date @?= UTCTime (fromGregorian 2026 12 9) (13 * 3600 + 44 * 60)
+    , testCase "date rejects garbage, falls back to mtime" $ do
+        let mtime = UTCTime (fromGregorian 2020 6 1) 0
+            md = (mkDoc "blog/en/a.md"
+                    [("id", "a"), ("title", "T"), ("date", "not a date")] "x")
+                    { mdMtime = mtime }
+        case fromMarkdown md :: Maybe Note of
+            Nothing -> assertFailure "expected Just Note"
+            Just n -> n.date @?= mtime
     ]
 
  ----------------------------------------------------------------------
@@ -147,6 +184,23 @@ testParsing = testGroup "parseFrontmatter"
         let (fm, body) = parseFrontmatter "just text"
         fm @?= Map.empty
         body @?= "just text"
+    ]
+
+ ----------------------------------------------------------------------
+-- dateToText
+----------------------------------------------------------------------
+
+testDateToText :: TestTree
+testDateToText = testGroup "dateToText"
+    [ testCase "renders YYYY-MM-DDTHH:MM:SS" $
+        dateToText (UTCTime (fromGregorian 2026 12 9) (13 * 3600 + 44 * 60 + 5))
+            @?= "2026-12-09T13:44:05"
+    , testCase "midnight renders 00:00:00" $
+        dateToText (UTCTime (fromGregorian 2026 1 15) 0)
+            @?= "2026-01-15T00:00:00"
+    , testCase "round-trips through parseDateYMD" $
+        fmap dateToText (parseDateYMD "2026-12-09T07:44:00-06:00")
+            @?= Just "2026-12-09T13:44:00"
     ]
 
  ----------------------------------------------------------------------
